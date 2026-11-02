@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -379,9 +378,11 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:28px 22p
           <div class="dp-title" id="dp-name">—</div>
           <div style="display:flex;gap:7px;flex-wrap:wrap">
             <button class="btn btn-edit btn-sm" onclick="openEditCartao()">✏️ Editar cartão</button>
+            <button class="btn btn-secondary btn-sm" onclick="openAbatimento(S.selCartao)">➖ Abatimento</button>
             <button class="btn btn-primary btn-sm" onclick="openModal('m-nd')">+ Despesa</button>
           </div>
         </div>
+        <div id="dp-abatimentos"></div>
         <div id="dp-list"></div>
       </div>
     </div>
@@ -397,7 +398,7 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:28px 22p
       <div>
         <div class="bh-lbl">Saldo disponível</div>
         <div class="bh-amt" id="saldo">R$ 0,00</div>
-        <div class="bh-meta">Entradas − cartões − outras despesas</div>
+        <div class="bh-meta">Entradas − faturas líquidas dos cartões − outras despesas</div>
       </div>
       <div class="bh-bd">
         <div class="bd-i"><div class="bd-v" id="bd-sal" style="color:var(--accent)">R$ 0,00</div><div class="bd-l">Salário</div></div>
@@ -437,7 +438,7 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:28px 22p
     </div>
     <div class="card" style="margin-bottom:18px">
       <div class="dp-hdr">
-        <div class="dp-title">Gastos por Categoria <small style="font-family:'DM Sans',sans-serif;font-weight:400;font-size:.78rem;color:var(--text2)">Cartões + outras despesas</small></div>
+        <div class="dp-title">Gastos por Categoria <small style="font-family:'DM Sans',sans-serif;font-weight:400;font-size:.78rem;color:var(--text2)">Compras antes dos abatimentos + outras despesas</small></div>
         <button class="btn btn-secondary btn-sm" onclick="openModal('m-cats')">⚙️ Gerenciar categorias</button>
       </div>
       <div id="cat-resumo"></div>
@@ -718,6 +719,25 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:28px 22p
     <div class="m-footer">
       <button class="btn btn-secondary" onclick="closeModal('m-ec')">Cancelar</button>
       <button class="btn btn-primary" onclick="saveEditCartao()">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ABATIMENTO DA FATURA: vinculado exclusivamente ao cartão e mês selecionados. -->
+<div class="mo" id="m-abatimento">
+  <div class="modal">
+    <div class="m-title" id="ab-titulo">➖ Novo abatimento</div>
+    <div class="scope-box" style="margin-bottom:17px">
+      <div class="scope-box-title">Aplicação do abatimento</div>
+      <div id="ab-contexto" style="font-size:.9rem;line-height:1.5"></div>
+      <div id="ab-saldo-atual" style="font-size:.81rem;color:var(--text2);margin-top:5px"></div>
+    </div>
+    <div class="fg"><label>Descrição</label><input type="text" id="ab-desc" maxlength="120" placeholder="Ex: Estorno, desconto, crédito na fatura..."/></div>
+    <div class="fg"><label>Valor do abatimento (R$)</label><input type="number" id="ab-val" min="0.01" step="0.01" placeholder="0,00"/></div>
+    <div style="font-size:.79rem;color:var(--text2);line-height:1.5">Este valor diminui o total devido apenas na fatura do mês selecionado. Não altera as compras nem as parcelas futuras.</div>
+    <div class="m-footer">
+      <button class="btn btn-secondary" onclick="closeModal('m-abatimento')">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarAbatimento()">Salvar abatimento</button>
     </div>
   </div>
 </div>
@@ -1077,7 +1097,10 @@ let S={
   cm:NOW.getMonth(),
   antCid:null,
   antDid:null,
-  antParSels:[]
+  antParSels:[],
+  abatimentoCartaoId:null,
+  abatimentoMes:null,
+  editAbatimentoId:null
 };
 
 function normalizeCCState(){
@@ -1123,6 +1146,11 @@ function normalizeState(){
   if(!S.antParSels)S.antParSels=[];
   normalizeCCState();
   S.cartoes.forEach(c=>{
+    // Campos inexistentes nas versões anteriores são criados sem perder dados.
+    if(!c.abatimentos || typeof c.abatimentos!=='object' || Array.isArray(c.abatimentos))c.abatimentos={};
+    for(const [mes, itens] of Object.entries(c.abatimentos)){
+      if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(mes) || !Array.isArray(itens))delete c.abatimentos[mes];
+    }
     (c.despesas||[]).forEach(d=>{
       if(!d.overrides)d.overrides={};
       if(!d.antecipadas)d.antecipadas={};
@@ -1254,6 +1282,20 @@ function usadoMes(cartao,y,m){
     return s+exib.valor;
   },0);
 }
+// O total bruto mantém todas as despesas; abatimentos afetam SOMENTE a fatura do mês.
+function abatimentosMes(cartao,y=S.cy,m=S.cm){
+  return Array.isArray(cartao?.abatimentos?.[mk(y,m)]) ? cartao.abatimentos[mk(y,m)] : [];
+}
+function totalAbatimentosMes(cartao,y=S.cy,m=S.cm){
+  return abatimentosMes(cartao,y,m).reduce((s,a)=>s+Math.round((Number(a.valor)||0)*100),0)/100;
+}
+function abatimentosAplicadosMes(cartao,y=S.cy,m=S.cm){
+  return Math.min(Math.max(0,Math.round(usadoMes(cartao,y,m)*100)),Math.max(0,Math.round(totalAbatimentosMes(cartao,y,m)*100)))/100;
+}
+function valorDevidoMes(cartao,y=S.cy,m=S.cm){
+  return Math.max(0,Math.round(usadoMes(cartao,y,m)*100)-Math.round(abatimentosAplicadosMes(cartao,y,m)*100))/100;
+}
+
 function limiteComprometido(cartao){
   if(!cartao.despesas)return 0;
   const hoje=absM(S.cy,S.cm);
@@ -1996,7 +2038,7 @@ function addCartao(){
   const lim=parseFloat(document.getElementById('nc-lim').value);
   if(!nome){toast('⚠️ Informe o nome');return;}
   if(!lim||lim<=0){toast('⚠️ Limite inválido');return;}
-  S.cartoes.push({id:Date.now(),nome,limite:lim,color:S.ncColor,despesas:[]});
+  S.cartoes.push({id:Date.now(),nome,limite:lim,color:S.ncColor,despesas:[],abatimentos:{}});
   save();closeModal('m-nc');
   document.getElementById('nc-nome').value='';
   document.getElementById('nc-lim').value='';
@@ -2028,6 +2070,102 @@ function saveEditCartao(){
 function selCartao(id){S.selCartao=id;renderCartoes();renderDP();}
 
 // ════════════════════════════════════════════
+//  ABATIMENTOS MENSAIS DA FATURA
+// ════════════════════════════════════════════
+function openAbatimento(cid,aid=null){
+  const c=S.cartoes.find(x=>String(x.id)===String(cid));
+  if(!c)return;
+  const mes=ck();
+  const item=aid===null?null:abatimentosMes(c).find(a=>String(a.id)===String(aid));
+  if(aid!==null && !item)return;
+  const outros=totalAbatimentosMes(c)-(item?Number(item.valor)||0:0);
+  const disponivel=Math.max(0,Math.round(usadoMes(c)*100)-Math.round(outros*100))/100;
+  if(aid===null && disponivel<0.01){
+    toast('⚠️ Não há valor devido disponível para novo abatimento neste mês');
+    return;
+  }
+  S.abatimentoCartaoId=c.id;
+  S.abatimentoMes=mes;
+  S.editAbatimentoId=item?item.id:null;
+  document.getElementById('ab-titulo').textContent=item?'✏️ Editar abatimento':'➖ Novo abatimento';
+  document.getElementById('ab-contexto').textContent='💳 '+c.nome+' · '+lbl(mes);
+  document.getElementById('ab-saldo-atual').textContent='Compras: '+fmt(usadoMes(c))+' · Disponível para abater: '+fmt(disponivel);
+  document.getElementById('ab-desc').value=item?item.desc:'';
+  document.getElementById('ab-val').value=item?item.valor:'';
+  document.getElementById('ab-val').max=disponivel.toFixed(2);
+  openModal('m-abatimento');
+  setTimeout(()=>document.getElementById('ab-desc').focus(),50);
+}
+function salvarAbatimento(){
+  if(!CLOUD.isConfigured()){
+    toast('⚠️ Entre na sua conta para salvar');openCloudModal();return;
+  }
+  const c=S.cartoes.find(x=>String(x.id)===String(S.abatimentoCartaoId));
+  const mes=S.abatimentoMes;
+  if(!c || !/^\d{4}-(0[1-9]|1[0-2])$/.test(mes||''))return;
+  const desc=document.getElementById('ab-desc').value.trim();
+  const entrada=document.getElementById('ab-val').value;
+  const valor=Number(entrada);
+  if(!desc){toast('⚠️ Informe a descrição do abatimento');return;}
+  if(!entrada || !Number.isFinite(valor) || valor<=0 || Math.round(valor*100)<=0 || Math.abs(valor*100-Math.round(valor*100))>0.00001){
+    toast('⚠️ Informe um valor positivo com até duas casas decimais');return;
+  }
+  if(!c.abatimentos)c.abatimentos={};
+  if(!Array.isArray(c.abatimentos[mes]))c.abatimentos[mes]=[];
+  const lista=c.abatimentos[mes];
+  const item= S.editAbatimentoId===null?null:lista.find(a=>String(a.id)===String(S.editAbatimentoId));
+  if(S.editAbatimentoId!==null && !item)return;
+  const [ano,mesNum]=mes.split('-').map(Number);
+  const brutoCent=Math.round(usadoMes(c,ano,mesNum-1)*100);
+  const outrosCent=lista.reduce((s,a)=>s+(item===a?0:Math.round((Number(a.valor)||0)*100)),0);
+  const novosCent=Math.round(valor*100);
+  if(novosCent+outrosCent>brutoCent){
+    toast('⚠️ O abatimento excede o valor disponível da fatura');return;
+  }
+  if(item){item.desc=desc;item.valor=novosCent/100;}
+  else lista.push({id:Date.now()+Math.floor(Math.random()*1000),desc,valor:novosCent/100});
+  S.selCartao=c.id;
+  save();closeModal('m-abatimento');renderAll();
+  toast('✅ Abatimento salvo na fatura de '+lbl(mes));
+}
+function removerAbatimento(cid,aid){
+  const c=S.cartoes.find(x=>String(x.id)===String(cid));
+  if(!c)return;
+  const lista=c.abatimentos?.[ck()]||[];
+  const item=lista.find(a=>String(a.id)===String(aid));
+  if(!item)return;
+  if(!confirm('Excluir este abatimento de '+lbl(ck())+'?'))return;
+  c.abatimentos[ck()]=lista.filter(a=>String(a.id)!==String(aid));
+  if(!c.abatimentos[ck()].length)delete c.abatimentos[ck()];
+  save();renderAll();toast('🗑️ Abatimento removido');
+}
+function renderAbatimentosDP(cartao){
+  const container=document.getElementById('dp-abatimentos');
+  const bruto=usadoMes(cartao), abat=abatimentosAplicadosMes(cartao), devido=valorDevidoMes(cartao);
+  const itens=abatimentosMes(cartao);
+  const naoAplicado=Math.max(0,Math.round((totalAbatimentosMes(cartao)-abat)*100))/100;
+  container.innerHTML=`
+    <div style="background:var(--surface2);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px">
+      <div style="font-size:.77rem;font-weight:600;color:var(--text2);margin-bottom:12px">FATURA DE ${escapeHTML(lbl(ck()).toUpperCase())}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px">
+        <div><div class="sc-lbl">Compras</div><strong>${fmt(bruto)}</strong></div>
+        <div><div class="sc-lbl">Abatimentos</div><strong style="color:var(--accent)">− ${fmt(abat)}</strong></div>
+        <div><div class="sc-lbl">Valor devido</div><strong style="font-family:Syne,sans-serif;font-size:1.2rem">${fmt(devido)}</strong></div>
+      </div>
+      ${naoAplicado>0?`<div style="font-size:.77rem;color:var(--accent4);margin-top:10px">⚠️ ${fmt(naoAplicado)} em abatimentos excede o valor das compras atuais e não foi aplicado. Não é transferido para outro mês.</div>`:''}
+      ${itens.length?`<div style="border-top:1px solid var(--border);margin-top:13px;padding-top:10px">
+        ${itens.map(a=>`<div class="oe" style="padding:8px 0">
+          <div class="ei-icon">➖</div>
+          <div class="ei-info"><div class="ei-desc">${escapeHTML(a.desc)}</div><div class="ei-meta">Abatimento da fatura deste mês</div></div>
+          <div class="ei-val" style="color:var(--accent)">− ${fmt(a.valor)}</div>
+          <button class="btn btn-edit btn-sm" title="Editar abatimento" onclick="openAbatimento(${Number(cartao.id)},${Number(a.id)})">✏️</button>
+          <button class="btn btn-danger btn-sm" title="Excluir abatimento" onclick="removerAbatimento(${Number(cartao.id)},${Number(a.id)})">✕</button>
+        </div>`).join('')}
+      </div>`:''}
+    </div>`;
+}
+
+// ════════════════════════════════════════════
 //  RENDER CARTÕES
 // ════════════════════════════════════════════
 function renderCartoes(){
@@ -2040,6 +2178,8 @@ function renderCartoes(){
     if(!c.despesas)c.despesas=[];
     const comp=limiteComprometido(c);
     const mes=usadoMes(c);
+    const ab=abatimentosAplicadosMes(c);
+    const devido=valorDevidoMes(c);
     const pct=Math.min(100,(comp/c.limite)*100);
     const cor=CHEX[c.color]||'#00e5a0';
     const nd=despesasAtivas(c,S.cy,S.cm).length;
@@ -2049,16 +2189,18 @@ function renderCartoes(){
     if(isSel){div.style.border=`1px solid ${cor}`;div.style.boxShadow=`0 0 0 3px ${cor}22,var(--shadow)`;}
     div.innerHTML=`
       <div class="cc-chip"></div>
-      <div class="cc-name">${c.nome}</div>
+      <div class="cc-name">${escapeHTML(c.nome)}</div>
       <div class="cc-lim">Limite: ${fmt(c.limite)}</div>
       <div class="cc-bar"><div class="cc-fill" style="width:${pct}%;background:${pct>85?'#ef4444':pct>60?'#f59e0b':cor}"></div></div>
       <div class="cc-amts">
         <span class="cc-used" style="color:${pct>85?'#ef4444':pct>60?'#f59e0b':cor}">${fmt(comp)} comprometido</span>
         <span class="cc-avail">${fmt(c.limite-comp)} disponível</span>
       </div>
-      <div style="font-size:.72rem;color:var(--text2);margin-top:4px;position:relative;z-index:1">Este mês: ${fmt(mes)}</div>
+      <div style="font-size:.88rem;margin-top:11px;position:relative;z-index:1">Fatura do mês: <strong>${fmt(devido)}</strong></div>
+      <div style="font-size:.72rem;color:var(--text2);margin-top:4px;position:relative;z-index:1">Compras: ${fmt(mes)}${ab>0?' · Abatimentos: − '+fmt(ab):''}</div>
       <div class="cc-acts">
         <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation();selCartao(${c.id})">📋 Ativas (${nd})</button>
+        <button class="btn btn-edit btn-sm" onclick="event.stopPropagation();openAbatimento(${c.id})">➖ Abater</button>
         <button class="btn btn-danger btn-sm" onclick="event.stopPropagation();deleteCartao(${c.id})">🗑️</button>
       </div>`;
     div.addEventListener('click',()=>selCartao(c.id));
@@ -2076,6 +2218,7 @@ function renderDP(){
   if(!c.despesas)c.despesas=[];
   document.getElementById('dp-wrap').style.display='block';
   document.getElementById('dp-name').textContent='💳 '+c.nome;
+  renderAbatimentosDP(c);
   const ativas=despesasAtivas(c,S.cy,S.cm);
   const list=document.getElementById('dp-list');
   if(!ativas.length){
@@ -2483,7 +2626,7 @@ function renderPanorama(){
   document.getElementById('m-sal-sub').textContent='Mês: '+lbl(ck());
   document.getElementById('m-renda-sub').textContent='Mês: '+lbl(ck());
   const salEl=document.getElementById('sal-val');if(salEl&&sal>0)salEl.value=sal;
-  const totCC=S.cartoes.reduce((s,c)=>s+usadoMes(c),0);
+  const totCC=S.cartoes.reduce((s,c)=>s+valorDevidoMes(c),0);
   const ativas=odAtivas();
   const totOD=ativas.reduce((s,d)=>s+dValMesOD(d,S.cy,S.cm),0);
   const totG=totCC+totOD;
@@ -2501,7 +2644,8 @@ function renderPanorama(){
   document.getElementById('s-renda-tot').textContent=fmt(totalEntradas);
   document.getElementById('s-renda-sub').textContent=(sal>0?'salário':'sem salário')+(totRendas>0?' + '+md.outraRendas.length+' ganho(s)':'');
   document.getElementById('s-cc').textContent=fmt(totCC);
-  document.getElementById('s-cc-sub').textContent=nD+' despesa(s)';
+  const quantAb=S.cartoes.reduce((s,c)=>s+abatimentosMes(c).length,0);
+  document.getElementById('s-cc-sub').textContent=nD+' despesa(s)'+(quantAb?' · '+quantAb+' abatimento(s)':'');
   document.getElementById('s-ot').textContent=fmt(totOD);
   document.getElementById('s-ot-sub').textContent=ativas.length+' ativo(s)';
   document.getElementById('s-pct').textContent=pct+'%';
@@ -2543,12 +2687,13 @@ function renderPanorama(){
   pcList.innerHTML=!S.cartoes.length
     ?`<div class="empty" style="padding:18px 0"><div class="empty-ico">💳</div><h3>Nenhum cartão</h3></div>`
     :S.cartoes.map(c=>{
-        const u=usadoMes(c),p2=Math.min(100,(u/c.limite)*100),cor=CHEX[c.color]||'#00e5a0';
+        const bruto=usadoMes(c),abat=abatimentosAplicadosMes(c),u=valorDevidoMes(c);
+        const p2=Math.min(100,(bruto/c.limite)*100),cor=CHEX[c.color]||'#00e5a0';
         return`<div class="oe">
           <div class="ei-icon">💳</div>
           <div class="ei-info">
-            <div class="ei-desc">${c.nome}</div>
-            <div class="ei-meta">${despesasAtivas(c,S.cy,S.cm).length} ativa(s) · limite ${fmt(c.limite)}</div>
+            <div class="ei-desc">${escapeHTML(c.nome)}</div>
+            <div class="ei-meta">${despesasAtivas(c,S.cy,S.cm).length} ativa(s) · compras ${fmt(bruto)}${abat>0?' · abatimentos − '+fmt(abat):''}</div>
             <div class="cc-bar" style="margin-top:5px;width:150px">
               <div class="cc-fill" style="width:${p2}%;background:${p2>85?'#ef4444':p2>60?'#f59e0b':cor}"></div>
             </div>
@@ -2566,6 +2711,9 @@ function renderPanorama(){
 // ════════════════════════════════════════════
 function allMonthKeys(){
   const set=new Set(Object.keys(S.months));
+  S.cartoes.forEach(c=>Object.keys(c.abatimentos||{}).forEach(k=>{
+    if(/^\d{4}-(0[1-9]|1[0-2])$/.test(k))set.add(k);
+  }));
   S.cartoes.forEach(c=>(c.despesas||[]).forEach(d=>{
     for(let i=0;i<d.parcelas;i++){const am=absM(d.anoInicio,d.mesInicio)+i;set.add(mk(Math.floor(am/12),am%12));}
   }));
@@ -2588,7 +2736,8 @@ function renderHistorico(){
     const sal=md.salario||0;
     const totRendasH=(md.outraRendas||[]).reduce((s,r)=>s+r.valor,0);
     const totalEntradasH=sal+totRendasH;
-    const totCC=S.cartoes.reduce((s,c)=>s+usadoMes(c,ky,km-1),0);
+    const totCC=S.cartoes.reduce((s,c)=>s+valorDevidoMes(c,ky,km-1),0);
+    const abatCC=S.cartoes.reduce((s,c)=>s+abatimentosAplicadosMes(c,ky,km-1),0);
     const odH=odAtivas(ky,km-1);
     const totOD=odH.reduce((s,d)=>s+dValMesOD(d,ky,km-1),0);
     const tot=totCC+totOD;
@@ -2603,7 +2752,7 @@ function renderHistorico(){
         ${isNav&&!isCur?'<span class="badge bg-blue">Vendo</span>':''}
       </div>
       <div class="hc-saldo" style="color:${saldo>=0&&totalEntradasH>0?'var(--accent)':totalEntradasH===0?'var(--text2)':'var(--accent3)'}">${totalEntradasH>0?fmt(saldo):'—'}</div>
-      <div class="hc-det">Renda: ${totalEntradasH>0?fmt(totalEntradasH):'—'} · Cartões: ${fmt(totCC)}</div>
+      <div class="hc-det">Renda: ${totalEntradasH>0?fmt(totalEntradasH):'—'} · Cartões: ${fmt(totCC)}${abatCC>0?' (abat. − '+fmt(abatCC)+')':''}</div>
       <div class="hc-det">Outras: ${fmt(totOD)}${pct!==null?' · '+pct+'%':''}</div>
     </div>`;
   }).join('')}</div>`;
