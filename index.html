@@ -2372,6 +2372,7 @@ function addDespesa(){
   const parcelas=repete==='N'?parseInt(document.getElementById('nd-par').value)||1:1;
   if(!desc){toast('⚠️ Informe a descrição');return;}
   if(!valor||valor<=0){toast('⚠️ Valor inválido');return;}
+  if(repete==='N'&&!document.getElementById('nd-par').value){toast('⚠️ Selecione o número de parcelas');return;}
   const[anoI,mesI]=mesRef?mesRef.split('-').map(Number):[S.cy,S.cm+1];
   c.despesas.push({id:Date.now(),desc,valor,parcelas,cat,
     anoInicio:mesRef?anoI:S.cy,mesInicio:mesRef?mesI-1:S.cm,
