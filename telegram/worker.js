@@ -1,4 +1,4 @@
-// MCONTROLE Telegram bridge (single authorized MCloud account).
+// MCONTROLE Telegram bridge: multi-user, scoped MCloud server API.
 const API = 'https://mcloud-api.mrdsomg.workers.dev';
 const fmt = n => n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const normalize = s => String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
@@ -43,47 +43,11 @@ async function mc(path,token,options={}){
   if(!r.ok){const e=new Error('mcloud');e.status=r.status;throw e;}
   return j;
 }
-const cats=[['Mercado/Alimentação','🛒',/mercado|supermercado|restaurante|alimentacao|padaria/],['Casa/Moradia','🏠',/aluguel|condominio|moradia/],['Transporte','🚗',/gasolina|combustivel|uber|transporte/],['Saúde','💊',/farmacia|medic|saude/],['Lazer','🎮',/cinema|lazer/],['Utilidades','💡',/internet|energia|agua|luz/],['Educação','📚',/escola|curso|faculdade/],['Outros','💰',/.*/]];
-function category(p,data){
-  const custom=Array.isArray(data.categorias)?data.categorias:[];
-  if(p.category){
-    const c=custom.find(c=>normalize(c.nome)===normalize(p.category)||c.emoji===p.category);
-    const b=cats.find(c=>normalize(c[0])===normalize(p.category)||c[1]===p.category);
-    if(c)return c.emoji;if(b)return b[1];throw new Error('category');
-  }
-  return cats.find(c=>c[2].test(normalize(p.desc)))[1];
+async function service(env,path,body){
+  return mc('/v1/integrations/telegram/'+path,env.MCLOUD_TELEGRAM_SERVICE_SECRET,{method:'POST',body:JSON.stringify(body)});
 }
-async function saveExpense(env,p,id){
-  // Login only on confirmation. Credentials live in Worker secrets, never Telegram or GitHub.
-  const login=await mc('/v1/auth/login',null,{method:'POST',body:JSON.stringify({email:env.MCLOUD_EMAIL,password:env.MCLOUD_PASSWORD})});
-  if(!login.token)throw new Error('auth');
-  const token=login.token;
-  try{
-    for(let attempt=0;attempt<3;attempt++){
-      const remote=await mc('/v1/data',token);
-      if(!remote.data||typeof remote.data!=='object'||Array.isArray(remote.data)||!Number.isSafeInteger(Number(remote.version))||Number(remote.version)<1)throw new Error('state');
-      const data=remote.data;
-      const cards=Array.isArray(data.cartoes)?data.cartoes:[];
-      const other=Array.isArray(data.outrasDespesas)?data.outrasDespesas:[];
-      // Stable negative numeric ID avoids collisions with Date.now() used by the UI.
-      if(other.some(d=>d.id===id)||cards.some(c=>(c.despesas||[]).some(d=>d.id===id)))return;
-      const [ano,mes]=p.month.split('-').map(Number);
-      const entry={id,desc:p.desc,valor:p.valor,cat:category(p,data),anoInicio:ano,mesInicio:mes-1,overrides:{}};
-      if(p.card){
-        const matches=cards.filter(c=>normalize(c.nome)===normalize(p.card));
-        if(matches.length!==1)throw new Error('card');
-        const c=matches[0];if(!Array.isArray(c.despesas))c.despesas=[];
-        c.despesas.push({...entry,parcelas:p.parts,antecipadas:{}});
-      }else{
-        if(!Array.isArray(data.outrasDespesas))data.outrasDespesas=[];
-        data.outrasDespesas.push({...entry,repeticoes:p.repeat,excluidos:[]});
-      }
-      try{
-        await mc('/v1/data',token,{method:'PUT',body:JSON.stringify({data,expectedVersion:Number(remote.version)})});
-        return;
-      }catch(e){if(e.status!==409||attempt===2)throw e;}
-    }
-  }finally{try{await mc('/v1/auth/logout',token,{method:'POST'});}catch{}}
+async function saveExpense(env,p,id,chat,linkId){
+  return service(env,'expense',{telegramUserId:String(chat),linkId,requestId:'tg:'+id,expense:p});
 }
 function summary(p){
   return 'Revise a despesa:\nDescrição: '+p.desc+'\nValor: '+fmt(p.valor)+'\nTipo: '+(p.card?'Cartão '+p.card:'Avulsa')+'\nCompetência: '+p.month+'\n'+(p.card?'Parcelas: '+p.parts+'x':p.repeat===-1?'Recorrência: mensal':'Meses: '+p.repeat)+(p.category?'\nCategoria: '+p.category:'\nCategoria: automática')+'\nConfirme para gravar no MCloud.';
@@ -94,35 +58,40 @@ export default {
   const url=new URL(req.url);
   if(url.pathname!=='/telegram/webhook'||req.method!=='POST')return new Response('Not found',{status:404});
   if(!env.TELEGRAM_WEBHOOK_SECRET||req.headers.get('X-Telegram-Bot-Api-Secret-Token')!==env.TELEGRAM_WEBHOOK_SECRET)return new Response('Forbidden',{status:403});
-  if(!env.TELEGRAM_USER_ID||!env.TELEGRAM_BOT_TOKEN||!env.MCLOUD_EMAIL||!env.MCLOUD_PASSWORD||!env.DB)return new Response('Not configured',{status:503});
+  if(!env.TELEGRAM_BOT_TOKEN||!env.MCLOUD_TELEGRAM_SERVICE_SECRET||!env.DB)return new Response('Not configured',{status:503});
   let u;try{u=await req.json();}catch{return new Response('Bad request',{status:400});}
   const q=u.callback_query,m=q?q.message:u.message,from=q?q.from:m?.from;
-  if(!m||m.chat?.type!=='private'||String(from?.id)!==String(env.TELEGRAM_USER_ID)||String(m.chat.id)!==String(env.TELEGRAM_USER_ID))return new Response('OK');
+  if(!m||m.chat?.type!=='private'||!from?.id||String(m.chat.id)!==String(from.id))return new Response('OK');
   const chat=m.chat.id;
   try{
+    const pair=!q&&/^\/start\s+([A-Za-z0-9_-]{32,64})$/.exec(m.text||'');
+    if(pair){try{await service(env,'redeem',{telegramUserId:String(chat),code:pair[1]});await send(env,chat,'✅ Conta vinculada. '+guide);}catch{await send(env,chat,'Não foi possível vincular. Gere um novo link no MCONTROLE.');}return new Response('OK');}
+    if(!q&&/^\/desvincular$/.test(m.text||'')){await service(env,'unlink',{telegramUserId:String(chat)});await send(env,chat,'Conta desvinculada.');return new Response('OK');}
+    const link=await service(env,'status',{telegramUserId:String(chat)});
+    if(!link.linkId){await send(env,chat,'Abra sua conta no MCONTROLE e gere um link de vinculação do Telegram.');return new Response('OK');}
     if(q){
       const match=/^(yes|no):(\d+)$/.exec(q.data||'');
       if(!match)return new Response('OK');
       await tg(env,'answerCallbackQuery',{callback_query_id:q.id}).catch(()=>{});
       const key=Number(match[2]);
-      const row=await env.DB.prepare('SELECT payload,status,expires FROM pending WHERE id=?').bind(key).first();
+      const row=await env.DB.prepare('SELECT payload,status,expires FROM telegram_pending WHERE id=? AND telegram_user_id=? AND link_id=?').bind(key,String(chat),link.linkId).first();
       if(!row||row.expires<Date.now()){await send(env,chat,'Solicitação expirada. Envie novamente.');return new Response('OK');}
       if(row.status==='done'){await send(env,chat,'Esta despesa já foi registrada.');return new Response('OK');}
       if(row.status==='cancelled'){await send(env,chat,'Solicitação cancelada.');return new Response('OK');}
       if(match[1]==='no'){
-        const result=await env.DB.prepare("UPDATE pending SET status='cancelled' WHERE id=? AND status='pending'").bind(key).run();
+        const result=await env.DB.prepare("UPDATE telegram_pending SET status='cancelled' WHERE id=? AND telegram_user_id=? AND link_id=? AND status='pending'").bind(key,String(chat),link.linkId).run();
         await send(env,chat,result.meta.changes?'Lançamento cancelado.':'O lançamento já está sendo processado.');
         return new Response('OK');
       }
       // A conditional claim prevents concurrent confirmations and cancel/confirm races.
-      const claim=await env.DB.prepare("UPDATE pending SET status='saving' WHERE id=? AND status='pending'").bind(key).run();
+      const claim=await env.DB.prepare("UPDATE telegram_pending SET status='saving' WHERE id=? AND telegram_user_id=? AND link_id=? AND status='pending'").bind(key,String(chat),link.linkId).run();
       if(!claim.meta.changes){await send(env,chat,'Lançamento em processamento.');return new Response('OK');}
       try{
-        await saveExpense(env,JSON.parse(row.payload),-key-1);
-        await env.DB.prepare("UPDATE pending SET status='done' WHERE id=?").bind(key).run();
+        await saveExpense(env,JSON.parse(row.payload),key,chat,link.linkId);
+        await env.DB.prepare("UPDATE telegram_pending SET status='done' WHERE id=? AND telegram_user_id=? AND link_id=?").bind(key,String(chat),link.linkId).run();
         await send(env,chat,'✅ Despesa registrada no MCloud.');
       }catch(e){
-        await env.DB.prepare("UPDATE pending SET status='pending' WHERE id=? AND status='saving'").bind(key).run();
+        await env.DB.prepare("UPDATE telegram_pending SET status='pending' WHERE id=? AND telegram_user_id=? AND link_id=? AND status='saving'").bind(key,String(chat),link.linkId).run();
         await send(env,chat,e.message==='card'?'Cartão não encontrado ou ambíguo. Cancele e envie o nome exato.':e.message==='category'?'Categoria não encontrada. Cancele e envie novamente.':'Não foi possível confirmar a gravação. Tente confirmar novamente; o identificador evita duplicidade.');
       }
     }else{
@@ -131,9 +100,9 @@ export default {
       if(!p){await send(env,chat,'Não consegui interpretar com segurança.\n\n'+guide);return new Response('OK');}
       const key=Number(u.update_id);
       if(!Number.isSafeInteger(key)||key<0)return new Response('OK');
-      await env.DB.prepare('DELETE FROM pending WHERE expires<? AND status!=?').bind(Date.now(),'saving').run();
-      const inserted=await env.DB.prepare("INSERT OR IGNORE INTO pending (id,payload,status,expires) VALUES (?,?,'pending',?)").bind(key,JSON.stringify(p),Date.now()+86400000).run();
-      const pending=inserted.meta.changes?true:(await env.DB.prepare('SELECT status FROM pending WHERE id=?').bind(key).first())?.status==='pending';
+      await env.DB.prepare('DELETE FROM telegram_pending WHERE expires<? AND status!=?').bind(Date.now(),'saving').run();
+      const inserted=await env.DB.prepare("INSERT OR IGNORE INTO telegram_pending (id,telegram_user_id,link_id,payload,status,expires) VALUES (?,?,?,?,'pending',?)").bind(key,String(chat),link.linkId,JSON.stringify(p),Date.now()+86400000).run();
+      const pending=inserted.meta.changes?true:(await env.DB.prepare('SELECT status FROM telegram_pending WHERE id=? AND telegram_user_id=? AND link_id=?').bind(key,String(chat),link.linkId).first())?.status==='pending';
       if(pending)await send(env,chat,summary(p),{reply_markup:{inline_keyboard:[[{text:'✅ Confirmar',callback_data:'yes:'+key},{text:'Cancelar',callback_data:'no:'+key}]]}});
     }
     return new Response('OK');
