@@ -25,6 +25,7 @@ function parse(text){
     else if((a=/^categoria\s*:\s*(.+)$/i.exec(field)))category=a[1].trim();
     else return null;
   }
+  if(/\b(?:cart[aã]o|cr[eé]dito|parcelas?|vezes)\b/i.test(desc))return null;
   if(!desc||desc.length>160||card.length>100||parts<1||parts>120||repeat===0||repeat>120||(parts>1&&!card)||(card&&repeat!==1))return null;
   if(!month){const p=monthNow();month=p.year+'-'+p.month;}
   return {desc,valor:Math.round(v*100)/100,card,parts,repeat,month,category};
@@ -132,7 +133,8 @@ export default {
       if(!Number.isSafeInteger(key)||key<0)return new Response('OK');
       await env.DB.prepare('DELETE FROM pending WHERE expires<? AND status!=?').bind(Date.now(),'saving').run();
       const inserted=await env.DB.prepare("INSERT OR IGNORE INTO pending (id,payload,status,expires) VALUES (?,?,'pending',?)").bind(key,JSON.stringify(p),Date.now()+86400000).run();
-      if(inserted.meta.changes)await send(env,chat,summary(p),{reply_markup:{inline_keyboard:[[{text:'✅ Confirmar',callback_data:'yes:'+key},{text:'Cancelar',callback_data:'no:'+key}]]}});
+      const pending=inserted.meta.changes?true:(await env.DB.prepare('SELECT status FROM pending WHERE id=?').bind(key).first())?.status==='pending';
+      if(pending)await send(env,chat,summary(p),{reply_markup:{inline_keyboard:[[{text:'✅ Confirmar',callback_data:'yes:'+key},{text:'Cancelar',callback_data:'no:'+key}]]}});
     }
     return new Response('OK');
   }catch{return new Response('Temporary failure',{status:503});}
