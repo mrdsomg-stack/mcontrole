@@ -1,0 +1,65 @@
+name: Redesign checks
+on:
+  push:
+    branches: [redesign/mcontrole-2.0]
+  workflow_dispatch:
+concurrency:
+  group: mcontrole-redesign-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/redesign/mcontrole-2.0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated browser test dependencies
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Integrate production assets into existing application
+        run: node scripts/integrate-redesign.mjs
+      - name: Check JavaScript syntax
+        run: |
+          node --check mcontrole-v2.js
+          python scripts/check-inline-syntax.py
+      - name: Browser smoke tests with mocked MCloud
+        run: python tests/browser_smoke.py
+      - name: Data safety regression tests with mocked MCloud
+        run: python tests/safety_checks.py
+      - name: Record validated index on redesign branch only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/redesign/mcontrole-2.0"
+          if ! git diff --quiet -- index.html; then
+            git add -- index.html
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'build: integrate validated MCONTROLE 2.0 assets'
+            git push origin HEAD:refs/heads/redesign/mcontrole-2.0
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mcontrole-redesign-review
+          path: |
+            index.html
+            mcontrole-v2.css
+            mcontrole-pages.css
+            mcontrole-v2.js
+            test-results/
+            tests/
+            docs/
+            scripts/
+          retention-days: 7

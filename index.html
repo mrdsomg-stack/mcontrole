@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
-<title>FinanceFlow</title>
+<title>MCONTROLE 2.0</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
 <style>
@@ -320,12 +320,15 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:28px 22p
 @media(max-width:520px){.account-action-grid{grid-template-columns:1fr}}
 
 </style>
+<link rel="stylesheet" href="mcontrole-v2.css">
+<link rel="stylesheet" href="mcontrole-pages.css">
 </head>
 <body>
+<header id="mc-header"><button id="mc-brand" onclick="mcGo('home')">mcontrole.</button><span id="mc-section">Início</span><button onclick="openCloudModal()">MCloud</button><button class="mc-avatar" aria-label="Perfil" onclick="openAccountModal()">U</button></header><main id="mc-home"><h1 class="mc-heading">Minha vida financeira</h1><p class="mc-sub">O que você deseja fazer hoje?</p><div class="mc-box mc-menu"><button onclick="mcGo('cartoes')"><span class="mc-circle" aria-hidden="true">▤</span>Cartões</button><button onclick="mcGo('cc')"><span class="mc-circle" aria-hidden="true">▥</span>Conta corrente</button><button onclick="mcGo('panorama')"><span class="mc-circle" aria-hidden="true">▧</span>Panorama</button><button onclick="mcGo('historico')"><span class="mc-circle" aria-hidden="true">▦</span>Histórico</button><button onclick="mcGo('despesas')"><span class="mc-circle" aria-hidden="true">↗</span>Despesas</button><button onclick="mcGo('receitas')"><span class="mc-circle" aria-hidden="true">↙</span>Receitas</button><button onclick="mcGo('analises')"><span class="mc-circle" aria-hidden="true">▥</span>Análises</button><button onclick="mcGo('categorias')"><span class="mc-circle" aria-hidden="true">◇</span>Categorias</button></div><div class="mc-grid"><button class="mc-tile navy" onclick="openModal('mc-launch')">+ Novo lançamento</button><button class="mc-tile" onclick="openModal('m-voice')">Lançar por voz</button></div><div class="mc-box" style="margin-top:16px"><h3>Ferramentas</h3><div class="mc-menu"><button onclick="openCloudModal()"><span class="mc-circle">☁</span>MCloud</button><button onclick="openModal('m-backup')"><span class="mc-circle">↓</span>Backup</button><button onclick="openAccountModal()"><span class="mc-circle">⚙</span>Configurações</button><button onclick="openModal('mc-telegram')"><span class="mc-circle">➤</span>Telegram</button></div></div></main><nav id="mc-bottom"><button onclick="mcGo('home')">⌂<span>Início</span></button><button onclick="mcGo('cartoes')">▤<span>Cartões</span></button><button onclick="openModal('mc-launch')"><span class="mc-new">＋</span>Novo</button><button onclick="mcGo('cc')">▥<span>Contas</span></button><button onclick="openAccountModal()">◎<span>Perfil</span></button></nav><div class="mo" id="mc-launch"><div class="modal"><h2 class="m-title">Novo lançamento</h2><div class="mc-menu"><button onclick="closeModal('mc-launch');mcGo('cartoes')">Compra no cartão</button><button onclick="closeModal('mc-launch');mcGo('despesas');document.getElementById('od-mes').value=ck();openModal('m-od')">Despesa</button><button onclick="closeModal('mc-launch');mcGo('receitas');openModal('m-renda')">Receita</button><button onclick="closeModal('mc-launch');openModal('m-voice')">Por voz</button></div><button class="btn btn-secondary" onclick="closeModal('mc-launch')">Fechar</button></div></div><div class="mo" id="mc-telegram"><div class="modal"><h2 class="m-title">Telegram</h2><p class="mc-sub">Integração ainda não validada. Nenhuma conta foi vinculada por esta tela.</p><button class="btn btn-secondary" onclick="closeModal('mc-telegram')">Fechar</button></div></div>
 
 <div class="auth-gate" id="auth-gate">
   <div class="auth-gate-card">
-    <div class="auth-gate-logo">FinanceFlow</div>
+    <div class="auth-gate-logo">mcontrole.</div>
     <div style="font-family:'Syne',sans-serif;font-weight:700;font-size:1.15rem;margin-bottom:8px">Entre na sua conta</div>
     <div class="auth-gate-text">Os dados financeiros ficam vinculados ao seu usuário no MCloud. Esta versão não salva cartões, despesas, salários ou contas no armazenamento permanente do navegador.</div>
     <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="openCloudModal()">👤 Entrar ou criar conta</button>
@@ -396,7 +399,7 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:28px 22p
     </div>
     <div class="bh">
       <div>
-        <div class="bh-lbl">Saldo disponível</div>
+        <div class="bh-lbl">Resultado do mês</div>
         <div class="bh-amt" id="saldo">R$ 0,00</div>
         <div class="bh-meta">Entradas − faturas líquidas dos cartões − outras despesas</div>
       </div>
@@ -2246,9 +2249,9 @@ function renderDP(){
     const parRestantes=d.parcelas-parAtual;
     const podeAntecipar=d.parcelas>1&&parRestantes>0;
     return`<div class="ei">
-      <div class="ei-icon">${d.cat}</div>
+      <div class="ei-icon">${escapeHTML(d.cat)}</div>
       <div class="ei-info">
-        <div class="ei-desc">${d.desc}${badges}</div>
+        <div class="ei-desc">${escapeHTML(d.desc)}${badges}</div>
         <div class="ei-meta">${parLabel} · desde ${MONTHS[d.mesInicio].slice(0,3)} ${d.anoInicio}</div>
       </div>
       <div style="text-align:right">
@@ -2276,7 +2279,7 @@ function openAntecipar(cid,did){
   const exibAtual=getDespExibicao(d,S.cy,S.cm);
   const parAtual=exibAtual.parNum;
   document.getElementById('ant-info').innerHTML=
-    `<strong>${d.cat} ${d.desc}</strong><br>
+    `<strong>${escapeHTML(d.cat)} ${escapeHTML(d.desc)}</strong><br>
      <span style="color:var(--text2);font-size:.8rem">${d.parcelas}× de ${fmt(d.valor/d.parcelas)} · Parcela atual: ${parAtual}/${d.parcelas}</span>`;
   document.getElementById('ant-mes-dest').textContent=lbl(ck());
   const grid=document.getElementById('ant-parcelas-grid');
@@ -2656,7 +2659,7 @@ function renderPanorama(){
     ?`<div style="font-size:.82rem;color:var(--text2);padding:4px 0">Nenhum ganho extra em ${lbl(ck())}</div>`
     :md.outraRendas.map(r=>`<div class="oe" style="padding:8px 0">
         <div class="ei-icon">💰</div>
-        <div class="ei-info"><div class="ei-desc">${r.desc}</div></div>
+        <div class="ei-info"><div class="ei-desc">${escapeHTML(r.desc)}</div></div>
         <div class="ei-val" style="color:var(--accent)">${fmt(r.valor)}</div>
         <button class="btn btn-danger btn-sm" onclick="delRenda(${r.id})">✕</button>
       </div>`).join('');
@@ -2670,9 +2673,9 @@ function renderPanorama(){
         const overrideBadge=hasOverride?`<span class="ovr-badge">⚡ personalizado</span>`:'';
         const valorMes=dValMesOD(d,S.cy,S.cm);
         return`<div class="oe">
-          <div class="ei-icon">${d.cat}</div>
+          <div class="ei-icon">${escapeHTML(d.cat)}</div>
           <div class="ei-info">
-            <div class="ei-desc">${d.desc}${overrideBadge}</div>
+            <div class="ei-desc">${escapeHTML(d.desc)}${overrideBadge}</div>
             <div class="ei-meta">${rep}${hasOverride?' · base: '+fmt(d.valor):''}</div>
           </div>
           <div class="ei-val">${fmt(valorMes)}</div>
@@ -2973,7 +2976,7 @@ function catEmoji(val){const all=allCats();const found=all.find(c=>c.emoji===val
 
 function populateCatSelects(selCCVal,selODVal){
   const cats=allCats();
-  const opts=cats.map(c=>`<option value="${c.emoji}">${c.emoji} ${c.nome}</option>`).join('');
+  const opts=cats.map(c=>`<option value="${escapeHTML(c.emoji)}">${escapeHTML(c.emoji)} ${escapeHTML(c.nome)}</option>`).join('');
   ['nd-cat','ed-cat','od-cat','ed-od-cat'].forEach(id=>{
     const el=document.getElementById(id);if(!el)return;
     el.innerHTML=opts;
@@ -3010,8 +3013,8 @@ function renderCatsList(){
   const el=document.getElementById('cats-list');if(!el)return;
   el.innerHTML=allCats().map(c=>`
     <div class="cat-list-item">
-      <div class="cat-list-item-icon">${c.emoji}</div>
-      <div class="cat-list-item-name">${c.nome}</div>
+      <div class="cat-list-item-icon">${escapeHTML(c.emoji)}</div>
+      <div class="cat-list-item-name">${escapeHTML(c.nome)}</div>
       <span class="cat-list-item-src">${c.builtin?'padrão':'custom'}</span>
       ${!c.builtin?`<button class="btn btn-danger btn-sm" onclick="delCategoria('${c.id}')">✕</button>`:'<div style="width:52px"></div>'}
     </div>`).join('');
@@ -3224,5 +3227,23 @@ renderCC();
 })();
 
 </script>
+<script>
+function mcGo(id){
+ const names={home:'Início',cartoes:'Cartões',cc:'Conta corrente',panorama:'Panorama',historico:'Histórico',despesas:'Despesas',receitas:'Receitas',analises:'Análises',categorias:'Categorias'};
+ document.getElementById('mc-section').textContent=names[id]||'Início';
+ document.getElementById('mc-home').hidden=id!=='home';
+ document.querySelectorAll('.module').forEach(m=>m.classList.remove('active'));
+ if(id==='home')return;
+ if(id==='cc'){document.getElementById('mod-cc').classList.add('active');renderCC();return;}
+ document.getElementById('mod-gf').classList.add('active');
+ showPage(['cartoes','historico'].includes(id)?id:'panorama');
+ if(id==='categorias')openModal('m-cats');
+ if(id==='receitas')document.getElementById('sal-display').scrollIntoView({block:'center'});
+ if(id==='despesas')document.getElementById('s-ot').scrollIntoView({block:'center'});
+ if(id==='analises')document.getElementById('cat-resumo').scrollIntoView({block:'center'});
+}
+mcGo('home');
+</script>
+<script src="mcontrole-v2.js"></script>
 </body>
 </html>
