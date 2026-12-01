@@ -654,6 +654,16 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:28px 22p
       <button class="btn btn-secondary" style="justify-content:center" onclick="exportFinanceFlowData()">📤 Exportar backup</button>
     </div>
 
+    <div class="scope-box" style="margin-top:14px">
+      <div class="scope-box-title">Telegram — Integrações</div>
+      <p id="tg-link-status" role="status" style="font-size:.82rem;margin-bottom:10px">Verifique o vínculo da sua conta.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn btn-secondary btn-sm" id="tg-status-btn">Verificar vínculo</button>
+        <button type="button" class="btn btn-primary btn-sm" id="tg-link-btn">Vincular Telegram</button>
+        <button type="button" class="btn btn-danger btn-sm" id="tg-unlink-btn">Desvincular</button>
+      </div>
+      <a id="tg-open-link" target="_blank" rel="noopener noreferrer" hidden style="color:var(--accent2);display:none;margin-top:12px">Abrir Telegram para confirmar</a>
+    </div>
     <div class="account-password-box" id="account-password-box">
       <div style="font-family:'Syne',sans-serif;font-weight:700;font-size:.95rem;margin-bottom:13px">Alterar senha</div>
       <div class="fg"><label>Senha atual</label><input type="password" id="account-current-password" autocomplete="current-password" placeholder="Sua senha atual"/></div>
@@ -3223,6 +3233,36 @@ renderCC();
   };
 })();
 
+</script>
+<script>
+(function(){
+  const $=id=>document.getElementById(id);
+  const base='/v1/integrations/telegram/';
+  const status=$('tg-link-status'), link=$('tg-open-link');
+  let generation=0;
+  function clear(){generation++;link.hidden=true;link.style.display='none';link.removeAttribute('href');status.textContent='Verifique o vínculo da sua conta.';}
+  async function act(action){
+    if(!CLOUD.isConfigured())return;
+    clear();const g=generation,token=CLOUD.token;
+    const buttons=['tg-status-btn','tg-link-btn','tg-unlink-btn'].map($);
+    buttons.forEach(b=>b.disabled=true);
+    try{
+      const r=await CLOUD.request(base+action,{method:'POST',body:'{}'});
+      if(g!==generation||token!==CLOUD.token)return;
+      if(action==='pair'){
+        const u=new URL(r.url);
+        if(u.origin!=='https://t.me'||!/^\/[A-Za-z0-9_]{5,32}$/.test(u.pathname)||! /^[A-Za-z0-9_-]{32,64}$/.test(u.searchParams.get('start')||''))throw Error('invalid link');
+        link.href=u.href;link.hidden=false;link.style.display='inline-block';status.textContent='Link temporário. Abra o Telegram e confirme em até 5 minutos. Não compartilhe o link.';
+      }else status.textContent=r.linked?'Telegram vinculado à sua conta.':'Telegram não vinculado.';
+    }catch(e){if(g===generation)status.textContent='Integração indisponível ou sessão expirada. Tente novamente após a ativação do serviço MCloud.';}
+    finally{buttons.forEach(b=>b.disabled=false);}
+  }
+  $('tg-status-btn').onclick=()=>act('account-status');
+  $('tg-link-btn').onclick=()=>act('pair');
+  $('tg-unlink-btn').onclick=()=>{if(confirm('Desvincular o Telegram desta conta?'))act('account-unlink');};
+  const observer=new MutationObserver(()=>{if(!$('m-account').classList.contains('open'))clear();});
+  observer.observe($('m-account'),{attributes:true,attributeFilter:['class']});
+})();
 </script>
 </body>
 </html>
