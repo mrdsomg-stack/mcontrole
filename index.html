@@ -320,12 +320,14 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:28px 22p
 @media(max-width:520px){.account-action-grid{grid-template-columns:1fr}}
 
 </style>
+<link rel="stylesheet" href="mcontrole-v2.css">
 </head>
 <body>
+<header id="mc-header"><button id="mc-brand" onclick="mcGo('home')">mcontrole.</button><span id="mc-section">Início</span><button onclick="openCloudModal()">MCloud</button><button class="mc-avatar" aria-label="Perfil" onclick="openAccountModal()">U</button></header><main id="mc-home"><h1 class="mc-heading">Minha vida financeira</h1><p class="mc-sub">O que você deseja fazer hoje?</p><div class="mc-box mc-menu"><button onclick="mcGo('cartoes')"><span class="mc-circle" aria-hidden="true">▤</span>Cartões</button><button onclick="mcGo('cc')"><span class="mc-circle" aria-hidden="true">▥</span>Conta corrente</button><button onclick="mcGo('panorama')"><span class="mc-circle" aria-hidden="true">▧</span>Panorama</button><button onclick="mcGo('historico')"><span class="mc-circle" aria-hidden="true">▦</span>Histórico</button><button onclick="mcGo('despesas')"><span class="mc-circle" aria-hidden="true">↗</span>Despesas</button><button onclick="mcGo('receitas')"><span class="mc-circle" aria-hidden="true">↙</span>Receitas</button><button onclick="mcGo('analises')"><span class="mc-circle" aria-hidden="true">▥</span>Análises</button><button onclick="mcGo('categorias')"><span class="mc-circle" aria-hidden="true">◇</span>Categorias</button></div><div class="mc-grid"><button class="mc-tile navy" onclick="openModal('mc-launch')">+ Novo lançamento</button><button class="mc-tile" onclick="openModal('m-voice')">Lançar por voz</button></div><div class="mc-box" style="margin-top:16px"><h3>Ferramentas</h3><div class="mc-menu"><button onclick="openCloudModal()"><span class="mc-circle">☁</span>MCloud</button><button onclick="openModal('m-backup')"><span class="mc-circle">↓</span>Backup</button><button onclick="openAccountModal()"><span class="mc-circle">⚙</span>Configurações</button><button onclick="openModal('mc-telegram')"><span class="mc-circle">➤</span>Telegram</button></div></div></main><nav id="mc-bottom"><button onclick="mcGo('home')">⌂<span>Início</span></button><button onclick="mcGo('cartoes')">▤<span>Cartões</span></button><button onclick="openModal('mc-launch')"><span class="mc-new">＋</span>Novo</button><button onclick="mcGo('cc')">▥<span>Contas</span></button><button onclick="openAccountModal()">◎<span>Perfil</span></button></nav><div class="mo" id="mc-launch"><div class="modal"><h2 class="m-title">Novo lançamento</h2><div class="mc-menu"><button onclick="closeModal('mc-launch');mcGo('cartoes')">Compra no cartão</button><button onclick="closeModal('mc-launch');mcGo('despesas');document.getElementById('od-mes').value=ck();openModal('m-od')">Despesa</button><button onclick="closeModal('mc-launch');mcGo('receitas');openModal('m-renda')">Receita</button><button onclick="closeModal('mc-launch');openModal('m-voice')">Por voz</button></div><button class="btn btn-secondary" onclick="closeModal('mc-launch')">Fechar</button></div></div><div class="mo" id="mc-telegram"><div class="modal"><h2 class="m-title">Telegram</h2><p class="mc-sub">Integração ainda não validada. Nenhuma conta foi vinculada por esta tela.</p><button class="btn btn-secondary" onclick="closeModal('mc-telegram')">Fechar</button></div></div>
 
 <div class="auth-gate" id="auth-gate">
   <div class="auth-gate-card">
-    <div class="auth-gate-logo">FinanceFlow</div>
+    <div class="auth-gate-logo">mcontrole.</div>
     <div style="font-family:'Syne',sans-serif;font-weight:700;font-size:1.15rem;margin-bottom:8px">Entre na sua conta</div>
     <div class="auth-gate-text">Os dados financeiros ficam vinculados ao seu usuário no MCloud. Esta versão não salva cartões, despesas, salários ou contas no armazenamento permanente do navegador.</div>
     <button class="btn btn-primary" style="width:100%;justify-content:center" onclick="openCloudModal()">👤 Entrar ou criar conta</button>
@@ -396,7 +398,7 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:28px 22p
     </div>
     <div class="bh">
       <div>
-        <div class="bh-lbl">Saldo disponível</div>
+        <div class="bh-lbl">Resultado do mês</div>
         <div class="bh-amt" id="saldo">R$ 0,00</div>
         <div class="bh-meta">Entradas − faturas líquidas dos cartões − outras despesas</div>
       </div>
@@ -3223,6 +3225,23 @@ renderCC();
   };
 })();
 
+</script>
+<script>
+function mcGo(id){
+ const names={home:'Início',cartoes:'Cartões',cc:'Conta corrente',panorama:'Panorama',historico:'Histórico',despesas:'Despesas',receitas:'Receitas',analises:'Análises',categorias:'Categorias'};
+ document.getElementById('mc-section').textContent=names[id]||'Início';
+ document.getElementById('mc-home').hidden=id!=='home';
+ document.querySelectorAll('.module').forEach(m=>m.classList.remove('active'));
+ if(id==='home')return;
+ if(id==='cc'){document.getElementById('mod-cc').classList.add('active');renderCC();return;}
+ document.getElementById('mod-gf').classList.add('active');
+ showPage(['cartoes','historico'].includes(id)?id:'panorama');
+ if(id==='categorias')openModal('m-cats');
+ if(id==='receitas')document.getElementById('sal-display').scrollIntoView({block:'center'});
+ if(id==='despesas')document.getElementById('s-ot').scrollIntoView({block:'center'});
+ if(id==='analises')document.getElementById('cat-resumo').scrollIntoView({block:'center'});
+}
+mcGo('home');
 </script>
 </body>
 </html>
