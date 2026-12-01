@@ -3,48 +3,62 @@ on:
   push:
     branches: [redesign/mcontrole-2.0]
   workflow_dispatch:
+concurrency:
+  group: mcontrole-redesign-${{ github.ref }}
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
   verify:
+    if: github.ref == 'refs/heads/redesign/mcontrole-2.0'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
-      - name: Check embedded JavaScript syntax
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated browser test dependencies
+        run: |
+          python -m pip install playwright==1.57.0
+          python -m playwright install --with-deps chromium
+      - name: Integrate production assets into existing application
+        run: node scripts/integrate-redesign.mjs
+      - name: Check JavaScript syntax
+        run: |
+          node --check mcontrole-v2.js
+          python scripts/check-inline-syntax.py
+      - name: Browser smoke tests with mocked MCloud
+        run: python tests/browser_smoke.py
+      - name: Data safety regression tests with mocked MCloud
+        run: python tests/safety_checks.py
+      - name: Record validated index on redesign branch only
         shell: bash
         run: |
-          python3 - <<'PY'
-          from html.parser import HTMLParser
-          from pathlib import Path
-          import subprocess, tempfile
-          class Scripts(HTMLParser):
-              def __init__(self):
-                  super().__init__(); self.active = False; self.code = ''; self.scripts = []
-              def handle_starttag(self, tag, attrs):
-                  if tag == 'script':
-                      self.active = 'src' not in dict(attrs); self.code = ''
-              def handle_data(self, text):
-                  if self.active: self.code += text
-              def handle_endtag(self, tag):
-                  if tag == 'script' and self.active:
-                      self.scripts.append(self.code); self.active = False
-          p = Scripts(); p.feed(Path('index.html').read_text())
-          with tempfile.TemporaryDirectory() as temp:
-              for i, code in enumerate(p.scripts):
-                  f = Path(temp) / ('script-%d.js' % i); f.write_text(code)
-                  subprocess.run(['node', '--check', str(f)], check=True)
-          print('Inline scripts checked:', len(p.scripts))
-          PY
-          for script in mcontrole-v2.js; do
-            if [ -f "$script" ]; then node --check "$script"; fi
-          done
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/redesign/mcontrole-2.0"
+          if ! git diff --quiet -- index.html; then
+            git add -- index.html
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'build: integrate validated MCONTROLE 2.0 assets'
+            git push origin HEAD:refs/heads/redesign/mcontrole-2.0
+          fi
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: mcontrole-redesign-review
           path: |
             index.html
             mcontrole-v2.css
+            mcontrole-pages.css
             mcontrole-v2.js
+            test-results/
             tests/
             docs/
             scripts/
