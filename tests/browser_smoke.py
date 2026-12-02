@@ -29,6 +29,7 @@ with sync_playwright() as pw:
 
  # Card-only categories: use statement month, not all expenses or full installment principal.
  page.evaluate("MC2.go('cartoes')")
+ card_month=page.evaluate('ck()')
  card_state=page.evaluate('JSON.stringify([S.cartoes,S.outrasDespesas,S.months])')
  page.locator('[data-action="card-categories"]').click()
  report=page.locator('#v2-card-category-results')
@@ -51,6 +52,7 @@ with sync_playwright() as pw:
  check('card category empty state',report.locator('.v2-empty').is_visible() and values.count()==0)
  page.locator('#v2-dialog [data-action="close-dialog"]').click()
  page.locator('[data-action="month"][data-step="1"]').click()
+ check('return to original reference month',page.evaluate('ck()')==card_month)
  check('card category report is read-only',page.evaluate('JSON.stringify([S.cartoes,S.outrasDespesas,S.months])')==card_state)
  page.wait_for_timeout(1500)
  check('card category report does not save to MCloud',page.evaluate('__mockCalls.filter(c=>c.method==="PUT").length')==puts_before)
@@ -60,10 +62,12 @@ with sync_playwright() as pw:
   check('analysis '+key,not any('TypeError' in e for e in errors))
  page.evaluate("MC2.go('despesas')")
  page.locator('[data-action="modal"][data-id="m-od"]').click()
+ check('new expense starts in reference month',page.locator('#od-mes').input_value()==page.evaluate('ck()')=='2026-12')
  page.locator('#od-desc').fill('Despesa de teste')
  page.locator('#od-val').fill('120')
  page.locator('#od-cat').select_option('b-outros')
  page.locator('[onclick="addOutraDespesa()"]').click()
+ print('New expense diagnostic',page.evaluate('({month:ck(),totals:MC2.totals(),last:S.outrasDespesas.at(-1),modalOpen:document.querySelector("#m-od").classList.contains("open"),toast:document.querySelector("#toast").textContent})'), 'errors', errors, flush=True)
  page.wait_for_function('MC2.totals().expense===4470')
  check('new expense flows into monthly totals')
  page.wait_for_function('!MC2.status().pending')
