@@ -1,0 +1,5 @@
+# MCONTROLE 2.1 — Passkeys
+
+O frontend desta branch é um candidato a integração, não uma funcionalidade publicada. O proprietário forneceu posteriormente o código original do Worker mcloud-api. A implementação adaptada ao backend real e a migração SQL foram entregues em um pacote privado MCloud_Passkeys_2.1.zip; não publique o código integral do Worker neste repositório público. O módulo genérico e a migração anteriores foram removidos para evitar uma implantação incorreta.
+
+Validação do pacote privado: 10 testes locais aprovados com SQLite real e verificador WebAuthn simulado; comparação confirmou que o Worker original foi preservado exceto roteamento e imports. O build npm, a biblioteca criptográfica real, o D1 de staging e os dispositivos Android/iOS ainda precisam ser validados. Não mesclar como funcionalidade em produção antes desses testes. O botão depende da capability do servidor; o login por senha permanece disponível. O bloqueio automático por inatividade continua pendente. A política de segurança do pacote revoga as passkeys na alteração ou recuperação da senha.
