@@ -322,6 +322,12 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:28px 22p
 </style>
 <link rel="stylesheet" href="mcontrole-v2.css">
 <link rel="stylesheet" href="mcontrole-pages.css">
+<link rel="manifest" href="manifest.webmanifest"/>
+<meta name="theme-color" content="#0b0f1a"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-title" content="MCONTROLE"/>
+<link rel="apple-touch-icon" href="pwa/icon-180.png"/>
+<script src="pwa-install.js?v=1" defer></script>
 </head>
 <body>
 <header id="mc-header"><button id="mc-brand" onclick="mcGo('home')">mcontrole.</button><span id="mc-section">Início</span><button onclick="openCloudModal()">MCloud</button><button class="mc-avatar" aria-label="Perfil" onclick="openAccountModal()">U</button></header><main id="mc-home"><h1 class="mc-heading">Minha vida financeira</h1><p class="mc-sub">O que você deseja fazer hoje?</p><div class="mc-box mc-menu"><button onclick="mcGo('cartoes')"><span class="mc-circle" aria-hidden="true">▤</span>Cartões</button><button onclick="mcGo('cc')"><span class="mc-circle" aria-hidden="true">▥</span>Conta corrente</button><button onclick="mcGo('panorama')"><span class="mc-circle" aria-hidden="true">▧</span>Panorama</button><button onclick="mcGo('historico')"><span class="mc-circle" aria-hidden="true">▦</span>Histórico</button><button onclick="mcGo('despesas')"><span class="mc-circle" aria-hidden="true">↗</span>Despesas</button><button onclick="mcGo('receitas')"><span class="mc-circle" aria-hidden="true">↙</span>Receitas</button><button onclick="mcGo('analises')"><span class="mc-circle" aria-hidden="true">▥</span>Análises</button><button onclick="mcGo('categorias')"><span class="mc-circle" aria-hidden="true">◇</span>Categorias</button></div><div class="mc-grid"><button class="mc-tile navy" onclick="openModal('mc-launch')">+ Novo lançamento</button><button class="mc-tile" onclick="openModal('m-voice')">Lançar por voz</button></div><div class="mc-box" style="margin-top:16px"><h3>Ferramentas</h3><div class="mc-menu"><button onclick="openCloudModal()"><span class="mc-circle">☁</span>MCloud</button><button onclick="openModal('m-backup')"><span class="mc-circle">↓</span>Backup</button><button onclick="openAccountModal()"><span class="mc-circle">⚙</span>Configurações</button><button onclick="openModal('mc-telegram')"><span class="mc-circle">➤</span>Telegram</button></div></div></main><nav id="mc-bottom"><button onclick="mcGo('home')">⌂<span>Início</span></button><button onclick="mcGo('cartoes')">▤<span>Cartões</span></button><button onclick="openModal('mc-launch')"><span class="mc-new">＋</span>Novo</button><button onclick="mcGo('cc')">▥<span>Contas</span></button><button onclick="openAccountModal()">◎<span>Perfil</span></button></nav><div class="mo" id="mc-launch"><div class="modal"><h2 class="m-title">Novo lançamento</h2><div class="mc-menu"><button onclick="closeModal('mc-launch');mcGo('cartoes')">Compra no cartão</button><button onclick="closeModal('mc-launch');mcGo('despesas');document.getElementById('od-mes').value=ck();openModal('m-od')">Despesa</button><button onclick="closeModal('mc-launch');mcGo('receitas');openModal('m-renda')">Receita</button><button onclick="closeModal('mc-launch');openModal('m-voice')">Por voz</button></div><button class="btn btn-secondary" onclick="closeModal('mc-launch')">Fechar</button></div></div><div class="mo" id="mc-telegram"><div class="modal"><h2 class="m-title">Telegram</h2><p class="mc-sub">Integração ainda não validada. Nenhuma conta foi vinculada por esta tela.</p><button class="btn btn-secondary" onclick="closeModal('mc-telegram')">Fechar</button></div></div>
@@ -3244,6 +3250,6 @@ function mcGo(id){
 }
 mcGo('home');
 </script>
-<script src="mcontrole-v2.js?v=eca074b834eb"></script>
+<script src="mcontrole-v2.js?v=f823e316f357"></script>
 </body>
 </html>
