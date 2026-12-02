@@ -62,8 +62,8 @@
     for(let i=0;i<120&&k<=end;i++,k=shift(k,1))out.push(k);
     return out.at(-1)===end?out:[];
   }
-  function categoryTotals(keys=[ck()]) {
-    const map=new Map();keys.forEach(k=>expenses(k).forEach(d=>{const c=category(d.cat);if(!map.has(c.id))map.set(c.id,{...c,value:0});map.get(c.id).value+=d.value;}));
+  function categoryTotals(keys=[ck()],include=()=>true) {
+    const map=new Map();keys.forEach(k=>expenses(k).filter(include).forEach(d=>{const c=category(d.cat);if(!map.has(c.id))map.set(c.id,{...c,value:0});map.get(c.id).value+=d.value;}));
     return [...map.values()].sort((a,b)=>b.value-a.value);
   }
   const catRows = keys => {const list=categoryTotals(keys),sum=list.reduce((a,c)=>a+c.value,0);return (list.map(c=>row(c.nome,percent(sum?c.value/sum*100:null),c.value,c.uiIcon)).join('')||empty('Nenhum gasto cadastrado neste per\u00edodo.'))+note('Gastos brutos por categoria, antes dos abatimentos das faturas.');};
@@ -71,11 +71,22 @@
     const name=prefs().displayName||CLOUD.user?.name||'bem-vindo';
     return `<p class="v2-eyebrow">SEU ESPA\u00c7O FINANCEIRO</p><h1 class="v2-greeting">Ol\u00e1, ${esc(name.split(' ')[0])}.</h1><p class="mc-sub">O que voc\u00ea deseja acessar hoje?</p>${box('Minha vida financeira',shortcuts([['Cart\u00f5es','card','cartoes'],['Conta corrente','wallet','cc'],['Panorama','chart','panorama'],['Despesas','out','despesas'],['Receitas','income','receitas'],['Hist\u00f3rico','calendar','historico'],['An\u00e1lises','chart','analises'],['Categorias','tag','categorias']]))}<div class="mc-grid v2-space">${tile('Novo lan\u00e7amento','plus','launch','','Despesas, compras e receitas','navy')}${tile('Comando de voz','voice','voice','','Fale, revise e confirme')}</div>${box('Ferramentas e servi\u00e7os',shortcuts([['MCloud','cloud','cloud'],['Backup','backup','backup'],['Telegram','send','telegram'],['Meu perfil','user','perfil']]))}`;
   }
+  // Card-only analysis reuses the monthly statement engine and never writes data.
+  function cardCategoryBody(scope='') {
+    const list=categoryTotals([ck()],d=>d.type==='card'&&(scope===''||String(d.card)===scope));
+    if(!list.length)return empty('Nenhuma compra nos cartões selecionados neste mês.');
+    if(prefs().hideValues)return list.map(c=>row(c.nome,'Valor oculto',c.value,c.uiIcon)).join('');
+    return donut(list.map(c=>({name:c.nome,value:c.value})));
+  }
+  function showCardCategories() {
+    const options=S.cartoes.map(c=>`<option value="${esc(c.id)}">${esc(c.nome)}</option>`).join('');
+    modal('Gastos por categoria',`<p class="mc-sub">Compras nos cartões · ${esc(label(ck()))}</p><label class="fg" for="v2-card-category-scope">Cartão<select id="v2-card-category-scope" data-change="card-category-scope"><option value="">Todos os cartões</option>${options}</select></label><div id="v2-card-category-results" aria-live="polite">${cardCategoryBody()}</div>${note('Somente compras dos cartões no mês de referência, incluindo as parcelas da fatura. Valores brutos, antes dos abatimentos. Despesas fora dos cartões não entram neste resumo.')}`);
+  }
   function cards() {
     const t=totals(),limit=S.cartoes.reduce((a,c)=>a+num(c.limite),0),committed=S.cartoes.reduce((a,c)=>a+limiteComprometido(c),0);
     const c=S.cartoes.find(x=>String(x.id)===String(S.selCartao))||S.cartoes[0];
     if(c)S.selCartao=c.id;
-    let out=hero('Total das faturas do m\u00eas',t.cards,label(ck()))+`<div class="v2-metrics">${metric('Limite total',limit)}${metric('Comprometido',committed)}${metric('Dispon\u00edvel',limit-committed)}</div><div class="v2-section"><h2>Minha carteira</h2>${btn('Novo cart\u00e3o','modal','data-id="m-nc"','primary')}</div>`;
+    let out=hero('Total das faturas do m\u00eas',t.cards,label(ck()))+`<div class="v2-metrics">${metric('Limite total',limit)}${metric('Comprometido',committed)}${metric('Dispon\u00edvel',limit-committed)}</div><div class="v2-section"><h2>Minha carteira</h2><div class="v2-actions">${btn('Gastos por categoria','card-categories','aria-haspopup="dialog"')}${btn('Novo cart\u00e3o','modal','data-id="m-nc"','primary')}</div></div>`;
     out+=`<div class="v2-wallet">${S.cartoes.map(x=>`<button type="button" class="v2-bank-card ${c===x?'selected':''}" style="--bank:${cardColors[x.color]||cardColors.blue}" data-action="select-card" data-id="${esc(x.id)}" aria-pressed="${c===x}"><span class="v2-bank-top">${icon('card')}<strong>${esc(x.nome)}</strong></span><small>Fatura de ${esc(label(ck()))}</small><span class="v2-bank-value v2-value">${money(valorDevidoMes(x))}</span><small>Limite dispon\u00edvel</small><strong class="v2-value">${money(num(x.limite)-limiteComprometido(x))}</strong></button>`).join('')}</div>`;
     if(!c)return out+empty('Cadastre seu primeiro cart\u00e3o para consultar limites e faturas.');
     out+=box(`Fatura ${esc(c.nome)}`,`<div class="v2-metrics">${metric('Compras',usadoMes(c))}${metric('Abatimentos',abatimentosAplicadosMes(c))}${metric('Total l\u00edquido',valorDevidoMes(c))}</div><div class="v2-actions">${btn('Nova compra','card-buy',`data-id="${esc(c.id)}"`,'primary')}${btn('Abatimento','abatement',`data-card="${esc(c.id)}"`)}${btn('Editar cart\u00e3o','edit-card')}${btn('Excluir cart\u00e3o','delete-card',`data-id="${esc(c.id)}"`,'danger')}</div>`);
@@ -273,6 +284,7 @@
     go:d=>go(d.value),launch, 'close-dialog':closeDialog,
     month:d=>{const k=shift(ck(),num(d.step));setMonth(k);},
     modal:d=>openLegacy(d.id),salary:salaryForm,filter:d=>{ui.filter=d.value;render();},tab:d=>{ui.tab=d.value;render();},
+    'card-categories':showCardCategories,
     'select-card':d=>{const c=findCard(d.id);if(c){S.selCartao=c.id;render();}},
     'select-account':d=>{const c=S.ccContas.find(c=>String(c.id)===String(d.id));if(c){S.selCCConta=c.id;render();}},
     'card-buy':d=>{const c=findCard(d.id);if(c){S.selCartao=c.id;openLegacy('m-nd');}},
@@ -313,7 +325,7 @@
   function setMonth(k){if(!validMonth(k))return;const[y,m]=k.split('-').map(Number);S.cy=y;S.cm=m-1;updateMB();render();}
   document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled||!actionHandlers[b.dataset.action])return;e.preventDefault();if(!authenticated())return;try{await actionHandlers[b.dataset.action](b.dataset);}catch(err){console.error('MCONTROLE UI:',err);toast('N\u00e3o foi poss\u00edvel concluir a opera\u00e7\u00e3o. Seus dados n\u00e3o foram descartados.');}});
   document.addEventListener('input',e=>{if(e.target.matches('[data-search]')){ui.query=e.target.value;render();}if(e.target.closest('#v2-category-form'))previewCategory();});
-  document.addEventListener('change',e=>{const key=e.target.dataset.change,v=e.target.value;if(!key)return;if(!validMonth(v))return;if(key==='month'){setMonth(v);return;}const map={'history-start':'start','history-end':'end','analysis-start':'analysisStart','analysis-end':'analysisEnd','compare-base':'base','compare-month':'compare'};if(map[key]){ui[map[key]]=v;render();}});
+  document.addEventListener('change',e=>{const key=e.target.dataset.change,v=e.target.value;if(!key)return;if(key==='card-category-scope'){if(authenticated()&&dialog.classList.contains('open')&&(v===''||findCard(v))){const result=$('v2-card-category-results');if(result)result.innerHTML=cardCategoryBody(v);}return;}if(!validMonth(v))return;if(key==='month'){setMonth(v);return;}const map={'history-start':'start','history-end':'end','analysis-start':'analysisStart','analysis-end':'analysisEnd','compare-base':'base','compare-month':'compare'};if(map[key]){ui[map[key]]=v;render();}});
   document.addEventListener('submit',e=>{
     if(!['v2-income-form','v2-salary-form','v2-category-form','v2-category-delete','v2-preferences'].includes(e.target.id))return;e.preventDefault();if(!authenticated()||!e.target.reportValidity())return;
     const data=new FormData(e.target),ctx=dialogContext;
