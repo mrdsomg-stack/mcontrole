@@ -45,8 +45,9 @@ def load_app(page,authenticated=False):
  source=(ROOT/'index.html').read_text()
  source=source.replace('<link rel="stylesheet" href="mcontrole-v2.css">','<style>'+(ROOT/'mcontrole-v2.css').read_text()+'</style>')
  source=source.replace('<link rel="stylesheet" href="mcontrole-pages.css">','<style>'+(ROOT/'mcontrole-pages.css').read_text()+'</style>')
- source=source.replace('<script src="mcontrole-v2.js"></script>','<script>'+(ROOT/'mcontrole-v2.js').read_text()+'</script>')
  import re
+ source,n=re.subn(r'<script src="mcontrole-v2\.js(?:\?v=[a-f0-9]+)?"></script>',lambda _: '<script>'+(ROOT/'mcontrole-v2.js').read_text()+'</script>',source)
+ assert n==1,'Expected exactly one MCONTROLE JavaScript asset'
  source=re.sub(r'<link[^>]*fonts.googleapis.com[^>]*>', '', source)
  init="""
  const makeStore=()=>{const data=new Map();return {getItem:k=>data.has(k)?data.get(k):null,setItem:(k,v)=>data.set(k,String(v)),removeItem:k=>data.delete(k),clear:()=>data.clear()}};
