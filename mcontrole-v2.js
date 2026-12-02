@@ -95,10 +95,67 @@
     if(abat.length)out+=box('Abatimentos da fatura',abat.map(a=>`<div class="mc-row"><div class="mc-grow"><strong>${esc(a.desc||a.descricao||'Abatimento')}</strong><small>Somente ${esc(label(ck()))}</small></div><span class="v2-value mc-positive">\u2212 ${money(a.valor)}</span>${btn('Editar','abatement',`data-card="${esc(c.id)}" data-id="${esc(a.id)}"`)}${btn(icon('trash'),'delete-abatement',`data-card="${esc(c.id)}" data-id="${esc(a.id)}" aria-label="Excluir abatimento"`,'danger')}</div>`).join(''));
     return out;
   }
+  function accountItem(data) {
+  const account=getCCAccount(data.account??S.selCCConta);
+  return {account,item:account?.items.find(x=>String(x.id)===String(data.id))};
+}
+  function ccItemData(account,item) {
+  return `data-account="${esc(account.id)}" data-id="${esc(item.id)}"`;
+}
+  function ccHistoryBody(item) {
+  const entries=Array.isArray(item.movimentacoes)?item.movimentacoes:[];
+  const list=entries.filter(m=>m&&['abertura','entrada','saida','ajuste'].includes(m.tipo)&&Number.isSafeInteger(m.valorCentavos)&&Number.isSafeInteger(m.saldoAnteriorCentavos)&&Number.isSafeInteger(m.saldoPosteriorCentavos)&&Number.isFinite(Date.parse(m.data)));
+  if(!list.length)return empty('Nenhuma movimentação registrada nesta caixinha.')+note('O saldo existente foi preservado. O extrato registra as movimentações a partir desta atualização.');
+  const types={abertura:'Saldo inicial',entrada:'Entrada',saida:'Retirada',ajuste:'Ajuste manual'};
+  const start=list[0].tipo==='abertura'?'':note('Saldo antes do primeiro registro: '+money(list[0].saldoAnteriorCentavos/100)+'. Não há histórico anterior à atualização.');
+  const lines=[...list].reverse().map(m=>{
+    const date=new Date(m.data).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'});
+    const amount=m.valorCentavos,sign=amount>0?'+ ':amount<0?'− ':'';
+    const detail=esc(m.descricao||'');
+    return `<div class="mc-row" style="align-items:flex-start"><span class="v2-row-icon">${icon(amount<0?'out':amount>0?'income':'wallet')}</span><div class="mc-grow" style="min-width:0;overflow-wrap:anywhere"><strong>${types[m.tipo]}</strong><small>${esc(date)}</small>${detail?`<small style="white-space:normal">${detail}</small>`:''}<small style="white-space:normal">Saldo após: ${money(m.saldoPosteriorCentavos/100)}</small></div><span class="v2-value ${amount>0?'mc-positive':amount<0?'mc-negative':''}" style="white-space:nowrap">${sign}${money(Math.abs(amount)/100)}</span></div>`;
+  }).join('');
+  return start+`<div aria-label="Movimentações mais recentes primeiro">${lines}</div>`+(entries.length!==list.length?note('Alguns registros antigos não puderam ser exibidos. Os dados originais foram mantidos.'):'');
+}
+  function showCCItem(account,item) {
+  const data=ccItemData(account,item);
+  modal(item.desc,hero('Saldo atual da caixinha',item.valor,account.nome)+`<div class="v2-actions">${btn('+ Adicionar valor','item-add',data,'primary')}${btn('− Retirar valor','item-withdraw',data,'secondary')}</div>${box('Extrato da caixinha',ccHistoryBody(item))}<div class="v2-actions">${btn('Editar caixinha','edit-item',data)}${btn('Excluir caixinha','delete-item',data,'danger')}</div>`);
+}
+  function ccMovementForm(data,type) {
+  const {account,item}=accountItem(data);
+  if(!account||!item)return;
+  const balance=ccAmountCents(item.valor);
+  if(balance===null){toast('Saldo inválido. Revise a caixinha antes de movimentar.');return;}
+  const adding=type==='entrada',title=adding?'Adicionar valor':'Retirar valor';
+  const body=hero('Saldo atual',item.valor,item.desc+' · '+account.nome)+`<form id="v2-cc-movement"><label class="fg">Valor (R$)<input name="amount" inputmode="decimal" type="text" autocomplete="off" maxlength="25" placeholder="0,00" required></label><label class="fg">Descrição (opcional)<input name="description" type="text" maxlength="160" placeholder="${adding?'Ex.: aporte mensal':'Ex.: pagamento de uma conta'}"></label><p id="v2-cc-movement-preview" class="mc-sub" aria-live="polite">Saldo após a movimentação: ${money(item.valor)}</p>${note('Esta movimentação altera o saldo registrado da caixinha e da conta. Não cria receita ou despesa e não movimenta dinheiro no banco.') }<div class="v2-actions"><button type="submit" class="btn btn-${adding?'primary':'danger'}">${title}</button>${btn('Cancelar','item-detail',ccItemData(account,item))}</div></form>`;
+  modal(title,body,{kind:'cc-movement',accountId:account.id,itemId:item.id,type,balance,owner:owner()});
+  setTimeout(()=>$('v2-cc-movement')?.elements.amount.focus(),25);
+}
+  function ccMovementPreview(form) {
+  const ctx=dialogContext,target=$('v2-cc-movement-preview');
+  if(!target||ctx?.kind!=='cc-movement')return;
+  const amount=ccAmountCents(form.elements.amount.value);
+  if(amount===null||amount===0){target.textContent='Informe um valor maior que zero.';return;}
+  const next=ctx.balance+(ctx.type==='entrada'?amount:-amount);
+  target.textContent=next<0?'Saldo insuficiente para esta retirada.':!Number.isSafeInteger(next)?'Valor acima do limite permitido.':'Saldo após a movimentação: '+money(next/100);
+}
+  function submitCCMovement(form) {
+  const ctx=dialogContext;
+  if(ctx?.kind!=='cc-movement'||ctx.owner!==owner())return;
+  const {account,item}=accountItem({account:ctx.accountId,id:ctx.itemId});
+  if(!account||!item){closeDialog();toast('Caixinha não encontrada.');return;}
+  const current=ccAmountCents(item.valor);
+  if(current!==ctx.balance){ccMovementForm({account:account.id,id:item.id},ctx.type);toast('O saldo mudou. Revise a movimentação antes de confirmar.');return;}
+  const amount=ccAmountCents(form.elements.amount.value);
+  if(amount===null||amount<=0){toast('Informe um valor válido, maior que zero e com até duas casas decimais.');form.elements.amount.focus();return;}
+  if(ctx.type==='saida'&&amount>current){toast('Saldo insuficiente na caixinha.');form.elements.amount.focus();return;}
+  if(!ccMoveItem(item,ctx.type,amount,form.elements.description.value)){toast('Não foi possível registrar a movimentação. Confira o valor.');return;}
+  changed('Movimentação registrada. Confira o status da sincronização.');
+  showCCItem(account,item);
+}
   function accounts() {
     const list=S.ccContas||[],c=list.find(x=>String(x.id)===String(S.selCCConta))||list[0],total=list.reduce((a,x)=>a+ccAccountTotal(x),0),free=list.reduce((a,x)=>a+x.items.filter(i=>i.icon==='\ud83d\udcb0').reduce((b,i)=>b+num(i.valor),0),0);
     if(c)S.selCCConta=c.id;
-    return hero('Saldo total nas contas',total,`${list.length} contas cadastradas`)+`<div class="v2-metrics">${metric('Saldo livre identificado',free)}${metric('Demais caixinhas',total-free)}</div><div class="v2-section"><h2>Minhas contas</h2>${btn('Nova conta','new-account','','primary')}</div><div class="v2-wallet">${list.map(x=>`<button type="button" class="v2-bank-card ${x===c?'selected':''}" style="--bank:${cardColors[x.color]||cardColors.blue}" data-action="select-account" data-id="${esc(x.id)}" aria-pressed="${x===c}"><span class="v2-bank-top">${icon('wallet')}<strong>${esc(x.nome)}</strong></span><small>${esc(x.banco||'Conta corrente')}</small><span class="v2-bank-value v2-value">${money(ccAccountTotal(x))}</span><small>${x.items.length} caixinhas na composi\u00e7\u00e3o</small></button>`).join('')}</div>`+(c?`<div class="v2-section"><h2>Caixinhas \u00b7 ${esc(c.nome)}</h2><div class="v2-actions">${btn('Nova caixinha','new-item','','primary')}${btn('Editar conta','edit-account',`data-id="${esc(c.id)}"`)}${btn('Excluir conta','delete-account',`data-id="${esc(c.id)}"`,'danger')}</div></div><div class="mc-grid">${c.items.map(i=>`<button class="mc-tile" type="button" data-action="item-detail" data-id="${esc(i.id)}"><span class="mc-circle">${icon(i.icon==='\ud83d\udcb0'?'wallet':'star')}</span><strong>${esc(i.desc)}</strong><span class="mc-money v2-value">${money(i.valor)}</span><small>Editar composi\u00e7\u00e3o</small></button>`).join('')}</div>${!c.items.length?empty('Adicione caixinhas para compor o saldo desta conta.'):''}`:'')+note('O saldo da conta \u00e9 a soma das caixinhas. "Saldo livre identificado" considera os itens com o \u00edcone original Saldo livre. N\u00e3o representa consulta ao banco.');
+    return hero('Saldo total nas contas',total,`${list.length} contas cadastradas`)+`<div class="v2-metrics">${metric('Saldo livre identificado',free)}${metric('Demais caixinhas',total-free)}</div><div class="v2-section"><h2>Minhas contas</h2>${btn('Nova conta','new-account','','primary')}</div><div class="v2-wallet">${list.map(x=>`<button type="button" class="v2-bank-card ${x===c?'selected':''}" style="--bank:${cardColors[x.color]||cardColors.blue}" data-action="select-account" data-id="${esc(x.id)}" aria-pressed="${x===c}"><span class="v2-bank-top">${icon('wallet')}<strong>${esc(x.nome)}</strong></span><small>${esc(x.banco||'Conta corrente')}</small><span class="v2-bank-value v2-value">${money(ccAccountTotal(x))}</span><small>${x.items.length} caixinhas na composi\u00e7\u00e3o</small></button>`).join('')}</div>`+(c?`<div class="v2-section"><h2>Caixinhas \u00b7 ${esc(c.nome)}</h2><div class="v2-actions">${btn('Nova caixinha','new-item','','primary')}${btn('Editar conta','edit-account',`data-id="${esc(c.id)}"`)}${btn('Excluir conta','delete-account',`data-id="${esc(c.id)}"`,'danger')}</div></div><div class="mc-grid">${c.items.map(i=>`<button class="mc-tile" type="button" data-action="item-detail" data-account="${esc(c.id)}" data-id="${esc(i.id)}" aria-haspopup="dialog"><span class="mc-circle">${icon(i.icon==='\ud83d\udcb0'?'wallet':'star')}</span><strong>${esc(i.desc)}</strong><span class="mc-money v2-value">${money(i.valor)}</span><small>Movimentar · Ver extrato</small></button>`).join('')}</div>${!c.items.length?empty('Adicione caixinhas para compor o saldo desta conta.'):''}`:'')+note('O saldo da conta \u00e9 a soma das caixinhas. "Saldo livre identificado" considera os itens com o \u00edcone original Saldo livre. N\u00e3o representa consulta ao banco.');
   }
   function incomeRows() {
     const d=S.months?.[ck()]||{},all=[...(num(d.salario)!==0?[{id:'salary',desc:'Sal\u00e1rio',valor:d.salario,type:'salary'}]:[]),...(d.outraRendas||[]).map(r=>({...r,type:'extra'}))];
@@ -304,9 +361,11 @@
     'edit-account':d=>{const c=S.ccContas.find(x=>String(x.id)===String(d.id));if(c)openEditCCAccount(c.id);},
     'delete-account':d=>{const c=S.ccContas.find(x=>String(x.id)===String(d.id));if(c)delCCAccount(c.id);},
     'new-item':()=>openCCItemModal(),
-    'item-detail':d=>{const c=getCCAccount(),x=c?.items.find(x=>String(x.id)===String(d.id));if(x)modal(x.desc,hero('Valor na composi\u00e7\u00e3o',x.valor,c.nome)+`<div class="v2-actions">${btn('Editar caixinha','edit-item',`data-id="${esc(x.id)}"`,'primary')}${btn('Excluir caixinha','delete-item',`data-id="${esc(x.id)}"`,'danger')}</div>`);},
-    'edit-item':d=>{const x=getCCAccount()?.items.find(x=>String(x.id)===String(d.id));if(x){closeDialog();openEditCCItem(x.id);}},
-    'delete-item':d=>{const x=getCCAccount()?.items.find(x=>String(x.id)===String(d.id));if(x){closeDialog();delCCItem(x.id);}},
+    'item-detail':d=>{const {account,item}=accountItem(d);if(item)showCCItem(account,item);},
+    'item-add':d=>ccMovementForm(d,'entrada'),
+    'item-withdraw':d=>ccMovementForm(d,'saida'),
+    'edit-item':d=>{const {account,item}=accountItem(d);if(item){S.selCCConta=account.id;closeDialog();openEditCCItem(item.id);}},
+    'delete-item':d=>{const {account,item}=accountItem(d);if(item&&confirm(`Excluir a caixinha ${item.desc} e todo seu extrato? O saldo da conta passará para ${money(ccAccountTotal(account)-num(item.valor))}.`)){S.selCCConta=account.id;closeDialog();delCCItem(item.id);}},
     'history-tab':d=>{ui.historyTab=d.value;render();},'history-range':d=>{ui.start=shift(current(),-num(d.value));ui.end=shift(current(),-1);render();},
     'month-detail':d=>{if(validMonth(d.value))monthDetail(d.value);},'open-month':d=>{if(validMonth(d.value)){setMonth(d.value);go('panorama');}},
     analysis:d=>{ui.analysis=d.value||null;render();},'analysis-range':d=>{ui.analysisEnd=ck();ui.analysisStart=shift(ck(),1-num(d.value));render();},
@@ -324,9 +383,10 @@
   };
   function setMonth(k){if(!validMonth(k))return;const[y,m]=k.split('-').map(Number);S.cy=y;S.cm=m-1;updateMB();render();}
   document.addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b||b.disabled||!actionHandlers[b.dataset.action])return;e.preventDefault();if(!authenticated())return;try{await actionHandlers[b.dataset.action](b.dataset);}catch(err){console.error('MCONTROLE UI:',err);toast('N\u00e3o foi poss\u00edvel concluir a opera\u00e7\u00e3o. Seus dados n\u00e3o foram descartados.');}});
-  document.addEventListener('input',e=>{if(e.target.matches('[data-search]')){ui.query=e.target.value;render();}if(e.target.closest('#v2-category-form'))previewCategory();});
+  document.addEventListener('input',e=>{if(e.target.matches('[data-search]')){ui.query=e.target.value;render();}if(e.target.closest('#v2-category-form'))previewCategory();const movement=e.target.closest('#v2-cc-movement');if(movement)ccMovementPreview(movement);});
   document.addEventListener('change',e=>{const key=e.target.dataset.change,v=e.target.value;if(!key)return;if(key==='card-category-scope'){if(authenticated()&&dialog.classList.contains('open')&&(v===''||findCard(v))){const result=$('v2-card-category-results');if(result)result.innerHTML=cardCategoryBody(v);}return;}if(!validMonth(v))return;if(key==='month'){setMonth(v);return;}const map={'history-start':'start','history-end':'end','analysis-start':'analysisStart','analysis-end':'analysisEnd','compare-base':'base','compare-month':'compare'};if(map[key]){ui[map[key]]=v;render();}});
   document.addEventListener('submit',e=>{
+    if(e.target.id==='v2-cc-movement'){e.preventDefault();if(authenticated()&&e.target.reportValidity())submitCCMovement(e.target);return;}
     if(!['v2-income-form','v2-salary-form','v2-category-form','v2-category-delete','v2-preferences'].includes(e.target.id))return;e.preventDefault();if(!authenticated()||!e.target.reportValidity())return;
     const data=new FormData(e.target),ctx=dialogContext;
     if(e.target.id==='v2-income-form'){const r=S.months?.[ctx.month]?.outraRendas?.find(r=>r.id===ctx.id),value=Number(data.get('amount')),desc=String(data.get('description')).trim();if(!r||!desc||!Number.isFinite(value)||value<=0)return;r.desc=desc;r.valor=value;}
@@ -428,8 +488,6 @@
     await originalAfterAuth(isNewAccount);populateCatSelects();go('home',false);scheduleRender();
   };
   mcloudLogoutUI=logoutDialog;
-  const legacyDeleteItem=actionHandlers['delete-item'];
-  actionHandlers['delete-item']=d=>{const c=getCCAccount(),x=c?.items.find(x=>String(x.id)===String(d.id));if(x&&confirm(`Excluir a caixinha ${x.desc}? O saldo da conta passar\u00e1 para ${fmt(ccAccountTotal(c)-num(x.valor))}.`))legacyDeleteItem(d);};
   // The original account and authentication API remains the source of truth.
   const loggedOut=$('mcloud-logged-out'),statusBox=$('cloud-status-box');
   const gateCard=document.querySelector('.auth-gate-card');

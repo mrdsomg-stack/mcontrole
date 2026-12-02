@@ -1055,7 +1055,7 @@ main{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:28px 22p
   <div class="modal">
     <div class="m-title">✏️ Editar Item da Conta</div>
     <div class="fg"><label>Descrição</label><input type="text" id="ed-cci-desc"/></div>
-    <div class="fg"><label>Valor (R$)</label><input type="number" id="ed-cci-val" min="0" step="0.01"/></div>
+    <div class="fg"><label>Saldo atual (R$) — ajuste manual</label><input type="number" id="ed-cci-val" min="0" step="0.01"/><small style="color:var(--text2)">Alterações de saldo serão registradas no extrato.</small></div>
     <div class="fg"><label>Ícone / categoria</label>
       <select id="ed-cci-icon">
         <option value="💰">💰 Saldo livre</option><option value="🏥">🏥 Saúde/Médico</option>
@@ -2831,12 +2831,44 @@ function delCCAccount(id,event){
   const aviso=c.items.length
     ?`
 
-Esta conta possui ${c.items.length} item(ns), totalizando ${fmt(saldo)}. Eles também serão excluídos.`:'';
+Esta conta possui ${c.items.length} item(ns), totalizando ${fmt(saldo)}. Eles e seus extratos também serão excluídos.`:'';
   if(!confirm('Excluir a conta "'+c.nome+'"?'+aviso))return;
   S.ccContas=S.ccContas.filter(x=>String(x.id)!==String(id));
   if(String(S.selCCConta)===String(id))S.selCCConta=S.ccContas[0].id;
   save();renderCC();toast('🗑️ Conta removida');
 }
+function ccAmountCents(value) {
+  if(typeof value==='string'){
+    let raw=value.trim();
+    if(/^\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(raw))raw=raw.replace(/\./g,'');
+    if(!/^\d+(?:[.,]\d{1,2})?$/.test(raw))return null;
+    value=Number(raw.replace(',','.'));
+  }
+  if(typeof value!=='number'||!Number.isFinite(value)||value<0)return null;
+  const cents=Math.round(value*100);
+  return Number.isSafeInteger(cents)&&Math.abs(value-cents/100)<1e-8?cents:null;
+}
+
+function ccSetItemBalance(item,next,type,description='') {
+  const before=ccAmountCents(item.valor);
+  if(before===null||!Number.isSafeInteger(next)||next<0||!['abertura','entrada','saida','ajuste'].includes(type))return false;
+  if(item.movimentacoes!=null&&!Array.isArray(item.movimentacoes))return false;
+  if(type==='abertura'&&(before!==0||item.movimentacoes?.length))return false;
+  if(type==='entrada'&&next<=before||type==='saida'&&next>=before)return false;
+  if(type==='ajuste'&&next===before)return true;
+  const entry={tipo:type,data:new Date().toISOString(),descricao:String(description||'').trim().slice(0,160),valorCentavos:next-before,saldoAnteriorCentavos:before,saldoPosteriorCentavos:next};
+  item.movimentacoes=[...(item.movimentacoes||[]),entry];
+  item.valor=next/100;
+  return true;
+}
+
+function ccMoveItem(item,type,amount,description='') {
+  const before=ccAmountCents(item.valor);
+  if(before===null||!Number.isSafeInteger(amount)||amount<=0||!['entrada','saida'].includes(type))return false;
+  const next=before+(type==='entrada'?amount:-amount);
+  return ccSetItemBalance(item,next,type,description);
+}
+
 function openCCItemModal(){
   const c=getCCAccount();
   if(!c){toast('⚠️ Selecione uma conta');return;}
@@ -2847,11 +2879,13 @@ function addCCItem(){
   const c=getCCAccount();
   if(!c){toast('⚠️ Selecione uma conta');return;}
   const desc=document.getElementById('cci-desc').value.trim();
-  const valor=parseFloat(document.getElementById('cci-val').value);
+  const valor=ccAmountCents(document.getElementById('cci-val').value);
   const icon=document.getElementById('cci-icon').value;
   if(!desc){toast('⚠️ Informe a descrição');return;}
-  if(!valor||valor<=0){toast('⚠️ Valor inválido');return;}
-  c.items.push({id:Date.now(),desc,valor,icon});
+  if(valor===null){toast('⚠️ Informe um valor válido, com até duas casas decimais');return;}
+  const item={id:Date.now(),desc,valor:0,icon};
+  if(!ccSetItemBalance(item,valor,'abertura')){toast('⚠️ Não foi possível cadastrar a caixinha');return;}
+  c.items.push(item);
   save();closeModal('m-cc-item');
   document.getElementById('cci-desc').value='';
   document.getElementById('cci-val').value='';
@@ -2870,11 +2904,12 @@ function saveEditCCItem(){
   const c=getCCAccount();if(!c)return;
   const it=c.items.find(x=>String(x.id)===String(S.editCCIId));if(!it)return;
   const desc=document.getElementById('ed-cci-desc').value.trim();
-  const valor=parseFloat(document.getElementById('ed-cci-val').value);
+  const valor=ccAmountCents(document.getElementById('ed-cci-val').value);
   const icon=document.getElementById('ed-cci-icon').value;
   if(!desc){toast('⚠️ Informe a descrição');return;}
-  if(!valor||valor<=0){toast('⚠️ Valor inválido');return;}
-  it.desc=desc;it.valor=valor;it.icon=icon;
+  if(valor===null){toast('⚠️ Informe um valor válido, com até duas casas decimais');return;}
+  if(!ccSetItemBalance(it,valor,'ajuste')){toast('⚠️ Não foi possível ajustar o saldo da caixinha');return;}
+  it.desc=desc;it.icon=icon;
   save();closeModal('m-ed-cci');renderCC();toast('✅ Item atualizado!');
 }
 function delCCItem(id){
@@ -3250,7 +3285,7 @@ function mcGo(id){
 }
 mcGo('home');
 </script>
-<script src="mcontrole-v2.js?v=1b29b0658e74"></script>
+<script src="mcontrole-v2.js?v=caixinhas-20261202"></script>
 <script src="mcontrole-passkeys.js?v=1"></script>
 </body>
 </html>
